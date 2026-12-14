@@ -36,7 +36,7 @@ less curly-install.sh            # read it first. Never pipe an installer into s
 sh curly-install.sh protocol     # deps, binary, PATH, then the hidden token prompt, then doctor
 ```
 
-It checks for `curl`, `yq` and `jq` and installs them with brew if any are missing. It drops `curly` in `~/.local/bin`, adds that to PATH in `~/.zshrc` / `~/.bashrc`, and runs `curly init protocol`. That prompts for your token with input hidden. Get the token at [protocol.supply/api-keys](https://protocol.supply/api-keys) → **New key**. The installer finishes with `curly doctor`, which proves the token works. Any service name works in place of `protocol` (`sh curly-install.sh notion`). Leave the name off to install only.
+It needs only `curl`. If `yq` (mikefarah v4) or `jq` is missing, it downloads a pinned release binary into `~/.local/bin`, verified against the release's published SHA-256, with no brew and no sudo (`YQ_VERSION` / `JQ_VERSION` override the pins). It drops `curly` in `~/.local/bin`, adds that to PATH in `~/.zshrc` / `~/.bashrc`, and runs `curly init protocol`. That prompts for your token with input hidden. Get the token at [protocol.supply/api-keys](https://protocol.supply/api-keys) → **New key**. The installer finishes with `curly doctor`, which proves the token works. Any service name works in place of `protocol` (`sh curly-install.sh notion`). Leave the name off to install only.
 
 The installer never takes a token as an argument. Argv lands in shell history and `ps`, so a bare value after the service name is refused.
 
@@ -62,7 +62,8 @@ The agent installs the script, wires PATH, and — for each service you name —
 ### Manual (yourself)
 
 ```bash
-brew install yq jq   # or: sudo apt-get install -y yq jq
+brew install yq jq   # Linux: do NOT apt-get install yq (that is the python yq, not v4). Use the installer above, or download
+                     # yq_linux_<amd64|arm64> from https://github.com/mikefarah/yq/releases and `apt-get install -y jq`
 
 mkdir -p ~/.local/bin
 curl -fsSL https://raw.githubusercontent.com/wildeagency/curly/main/curly \

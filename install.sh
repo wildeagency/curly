@@ -14,6 +14,8 @@
 # second argument (no `=`) is refused for that reason.
 #
 # Env vars (override defaults):
+#   YQ_VERSION    mikefarah yq release to install if yq v4 is missing (default pinned)
+#   JQ_VERSION    jq release to install if jq is missing (default pinned)
 #   PREFIX        Install dir for the curly binary (default: ~/.local/bin)
 #   REPO          GitHub repo (default: wildeagency/curly)
 #   BRANCH        Git branch / tag (default: main)
@@ -50,24 +52,87 @@ if [ -n "$SERVICE" ]; then
   done
 fi
 
-# ─── 1. Dependency check ────────────────────────────────────────────────────
-missing=
-for d in curl yq jq; do have "$d" || missing="$missing $d"; done
+# ─── 1. Dependencies ────────────────────────────────────────────────────────
+# curl is the one thing we cannot fetch for you. yq (mikefarah v4) and jq are
+# installed here as pinned release binaries into $PREFIX: no brew, no sudo.
+# Pins: bump together with the checksum source (verified against the release's
+# own checksums file, fetched over TLS from the same release).
+YQ_VERSION="${YQ_VERSION:-v4.53.3}"
+JQ_VERSION="${JQ_VERSION:-1.7.1}"
 
-if [ -n "$missing" ]; then
-  warn "Missing:$missing"
-  if have brew; then
-    say  "→ brew install$missing"
-    # shellcheck disable=SC2086
-    brew install $missing
-  elif have apt-get; then
-    die  "Install with: sudo apt-get install -y$missing  (then re-run this installer)"
-  elif have dnf; then
-    die  "Install with: sudo dnf install -y$missing  (then re-run this installer)"
-  else
-    die  "Install$missing manually, then re-run."
+have curl || die "curl is required and not installed. Install it with your package manager, then re-run."
+
+case "$(uname -s)" in
+  Darwin) os=darwin; jq_os=macos ;;
+  Linux)  os=linux;  jq_os=linux ;;
+  *) die "unsupported OS '$(uname -s)': curly needs macOS, Linux, or WSL2 (Windows: see https://protocol.supply/@protocol/windows)" ;;
+esac
+case "$(uname -m)" in
+  x86_64|amd64)  arch=amd64 ;;
+  arm64|aarch64) arch=arm64 ;;
+  *) die "unsupported CPU '$(uname -m)': need amd64 or arm64" ;;
+esac
+
+sha256_of() {
+  if have sha256sum; then sha256sum "$1" | awk '{print $1}'
+  elif have shasum; then shasum -a 256 "$1" | awk '{print $1}'
+  else die "need sha256sum or shasum to verify downloads"; fi
+}
+
+# fetch_verified <url> <expected-sha256> <dest>
+fetch_verified() {
+  _t=$(mktemp)
+  curl -fsSL "$1" -o "$_t" || { rm -f "$_t"; die "download failed: $1"; }
+  _got=$(sha256_of "$_t")
+  if [ "$_got" != "$2" ]; then
+    rm -f "$_t"
+    die "checksum mismatch for $1 (expected $2, got $_got). Nothing installed."
   fi
+  chmod +x "$_t"
+  mv "$_t" "$3"
+}
+
+# Is the yq we would run mikefarah v4? (Ubuntu's apt "yq" is the python one.)
+yq_ok() {
+  PATH="$PREFIX:$PATH" yq --version 2>&1 | grep -q 'mikefarah.*version v\{0,1\}4\.'
+}
+jq_ok() { PATH="$PREFIX:$PATH" command -v jq >/dev/null 2>&1; }
+
+mkdir -p "$PREFIX"
+
+if ! yq_ok; then
+  base="https://github.com/mikefarah/yq/releases/download/$YQ_VERSION"
+  # `checksums` lists every hash per file; `checksums_hashes_order` names the
+  # columns. Take the SHA-256 one by position rather than hard-coding it.
+  col=$(curl -fsSL "$base/checksums_hashes_order" | awk '$1=="SHA-256"{print NR+1}')
+  [ -n "$col" ] || die "could not read yq checksums_hashes_order from $base"
+  want=$(curl -fsSL "$base/checksums" | awk -v n="yq_${os}_${arch}" -v c="$col" '$1==n{print $c}')
+  case "$want" in
+    [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) ;;
+    *) die "no yq checksum for yq_${os}_${arch} in $base/checksums" ;;
+  esac
+  say "→ installing yq $YQ_VERSION (mikefarah) to $PREFIX"
+  fetch_verified "$base/yq_${os}_${arch}" "$want" "$PREFIX/yq"
+  ok "installed: $PREFIX/yq ($YQ_VERSION, sha256 verified)"
 fi
+
+if ! jq_ok; then
+  base="https://github.com/jqlang/jq/releases/download/jq-$JQ_VERSION"
+  want=$(curl -fsSL "$base/sha256sum.txt" | awk -v n="jq-${jq_os}-${arch}" '$2==n{print $1}')
+  case "$want" in
+    [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) ;;
+    *) die "no jq checksum for jq-${jq_os}-${arch} in $base/sha256sum.txt" ;;
+  esac
+  say "→ installing jq $JQ_VERSION to $PREFIX"
+  fetch_verified "$base/jq-${jq_os}-${arch}" "$want" "$PREFIX/jq"
+  ok "installed: $PREFIX/jq ($JQ_VERSION, sha256 verified)"
+fi
+
+# Everything below (and curly itself) should see $PREFIX first.
+ORIG_PATH="${PATH:-}"
+PATH="$PREFIX:$PATH"
+export PATH
+yq_ok || die "yq is still not mikefarah v4 after install"
 ok "deps: curl yq jq"
 
 # ─── 2. Drop the curly binary ───────────────────────────────────────────────
@@ -81,7 +146,7 @@ ok "installed: $PREFIX/curly"
 CURLY="$PREFIX/curly"
 
 # ─── 3. PATH wiring ─────────────────────────────────────────────────────────
-case ":${PATH:-}:" in
+case ":${ORIG_PATH:-}:" in
   *":$PREFIX:"*) on_path=1 ;;
   *) on_path=0 ;;
 esac
