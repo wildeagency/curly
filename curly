@@ -133,7 +133,7 @@ config_not_found() {
     echo "curly: \$CURLY_YAML=$CURLY_YAML not found" >&2
   else
     echo "curly: no .curly.yaml found in \$HOME or ancestors of $(pwd)" >&2
-    echo "  See github.com/wildeagency/curly for the starter file." >&2
+    echo "  There is no starter file: run \`curly init <service>\` (e.g. \`curly init protocol\`); it creates ~/.curly.yaml and prompts for the token with input hidden." >&2
   fi
 }
 
@@ -372,7 +372,7 @@ case "${1:-}" in
       *) echo "curly doctor [--offline]" >&2; exit 1 ;;
     esac
     for d in curl yq jq; do
-      command -v "$d" >/dev/null || { echo "✗ $d missing (brew install $d)"; exit 1; }
+      command -v "$d" >/dev/null || { echo "✗ $d missing (re-run install.sh: it installs yq v4 and jq into ~/.local/bin without brew or sudo)"; exit 1; }
     done
     echo "✓ deps: curl yq jq"
 
