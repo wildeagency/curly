@@ -28,4 +28,7 @@ check "5 caller -A wins (only the caller's)" "UA:mine/1" "$(run "$CURLY" p /x -A
 check "6 caller -H User-Agent wins" "" "$(run "$CURLY" p /x -H 'user-agent: mine/1')"
 check "7 --user-agent= wins" "" "$(run "$CURLY" p /x --user-agent=mine/1)"
 check "8 exactly one -A by default" "1" "$(run "$CURLY" p /x | grep -c '^UA:')"
+# A sandbox that denies ps (rc 126) must not kill the call: the caller falls back to "shell".
+mkdir -p "$SHIM/nops"; printf '#!/usr/bin/env bash\nexit 126\n' > "$SHIM/nops/ps"; chmod +x "$SHIM/nops/ps"
+check "9 ps denied still calls curl" "UA:curly/$V (shell)" "$(CURLY_YAML="$SHIM/curly.yaml" PATH="$SHIM/nops:$SHIM:$PATH" "$CURLY" p /x 2>/dev/null)"
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]
