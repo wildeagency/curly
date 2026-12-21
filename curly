@@ -531,7 +531,7 @@ if [ -z "$USER_AGENT" ] && [ "$_caller_sets_ua" = 0 ]; then
   else
     _caller=""
     # shellcheck disable=SC2207
-    _pcmd=($(ps -o command= -p "$PPID" 2>/dev/null))
+    _pcmd=($(ps -o command= -p "$PPID" 2>/dev/null || true))
     _i=0
     while [ "$_i" -lt "${#_pcmd[@]}" ]; do
       _w=${_pcmd[$_i]}; _b=${_w##*/}; _b=${_b#-}
