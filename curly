@@ -24,6 +24,7 @@
 # (skips the chain).
 #
 # Requires: curl, yq (v4), jq.
+CURLY_VERSION="2026.12.20"  # bump on each release; sent in the default User-Agent
 
 set -euo pipefail
 
@@ -511,6 +512,41 @@ REQ_PATH=${REQ_PATH// /%20}
 # body at all, so without it curl exits non-zero in total silence and the caller
 # cannot tell "broken request" from "no results".
 CURL=(-sS --fail-with-body)
+# Default User-Agent: curly/<version> (<caller>). Without it every curly call
+# arrives as curl's bare "curl/8.x", and a box's many scripts read as one
+# unnamed client in server logs. Precedence: the service's user_agent, then
+# one the caller passes (-A, --user-agent, -H 'User-Agent: …'), then this.
+# <caller> is $CURLY_UA when set, else the parent process's script basename
+# (the argument after an interpreter such as bash or node), else "shell".
+_caller_sets_ua=0
+for _a in "$@"; do
+  case "$_a" in
+    -A|--user-agent|--user-agent=*) _caller_sets_ua=1 ;;
+    [Uu][Ss][Ee][Rr]-[Aa][Gg][Ee][Nn][Tt]:*) _caller_sets_ua=1 ;;
+  esac
+done
+if [ -z "$USER_AGENT" ] && [ "$_caller_sets_ua" = 0 ]; then
+  if [ -n "${CURLY_UA:-}" ]; then
+    _caller=$CURLY_UA
+  else
+    _caller=""
+    # shellcheck disable=SC2207
+    _pcmd=($(ps -o command= -p "$PPID" 2>/dev/null))
+    _i=0
+    while [ "$_i" -lt "${#_pcmd[@]}" ]; do
+      _w=${_pcmd[$_i]}; _b=${_w##*/}; _b=${_b#-}
+      case "$_b" in
+        bash|sh|zsh|dash|env|node|python|python3|python3.*|ruby|perl|deno|bun|tsx|ts-node|npx) ;;
+        -*) ;;
+        *) _caller=$_b; break ;;
+      esac
+      _i=$((_i + 1))
+    done
+    [ -n "$_caller" ] || _caller=shell
+  fi
+  _caller=${_caller//[^A-Za-z0-9._+-]/_}
+  USER_AGENT="curly/$CURLY_VERSION ($_caller)"
+fi
 [ -n "$USER_AGENT" ] && CURL+=(-A "$USER_AGENT")
 
 # Credentials and config-derived headers never go in curl's argv (#3). argv is
