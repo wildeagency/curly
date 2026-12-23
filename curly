@@ -8,10 +8,10 @@
 #        curly init <service> [token] [k=v ...]  # write/update a service in ~/.curly.yaml
 #
 # `curly init` examples:
-#   curly init protocol tok_xxx                    # known service: just set the token
-#   curly init protocol tok_xxx ghost-user=user_x  # also set X-Ghost-User-Id header
-#   curly init stripe sk_live_xxx host=https://api.stripe.com auth=bearer  # new service
-#   curly init protocol                            # service exists → prompt for token
+#   curly init protocol                            # known service: prompts for the token, input hidden
+#   curly init protocol ghost-user=user_x          # also set X-Ghost-User-Id header
+#   curly init stripe host=https://api.stripe.com auth=bearer  # new service, then prompts
+# A token given as [token] works, but lands in shell history and `ps`: use the prompt.
 #
 # Reserved k=v keys: host, auth, auth_header, user_agent, token, ghost-user.
 # Anything else is added under .headers (so `Notion-Version=2026-03-11` works).
