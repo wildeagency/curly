@@ -361,6 +361,29 @@ case "${1:-}" in
       esac
     done
 
+    # A service first set up with auth=none (the no-account way to read public
+    # pages) never sends a token. Adding one has to turn auth on, or the token
+    # is saved, reported as saved, and silently left out of every call. Only a
+    # token given in THIS call counts: a stored token beside auth=none is a
+    # choice somebody made, and an unrelated re-run must not undo it.
+    ADDED=$INIT_TOKEN; AUTH_GIVEN=0; HEADER_GIVEN=0
+    for kv in "$@"; do
+      case "$kv" in
+        auth=*) AUTH_GIVEN=1 ;;
+        auth_header=*) HEADER_GIVEN=1 ;;
+        token=*) ADDED=${kv#token=} ;;
+      esac
+    done
+    if [ -n "$ADDED" ] && [ "$AUTH_GIVEN" = 0 ] &&
+       [ "$(SVC="$SERVICE" yq -r '.services[strenv(SVC)].auth // "none"' "$YAML")" = none ]; then
+      if [ "$SERVICE" = protocol ] && [ "$HEADER_GIVEN" = 0 ]; then
+        yq -i '.services.protocol.auth = "bearer"' "$YAML"
+        echo "→ protocol had auth=none, which never sends a token; set auth=bearer in $YAML"
+      else
+        echo "⚠ '$SERVICE' has auth=none, so this token will not be sent. Set how to send it, for example: curly init $SERVICE auth=bearer" >&2
+      fi
+    fi
+
     chmod 600 "$YAML"
     echo "✓ $SERVICE saved to $YAML"
     exit 0 ;;
