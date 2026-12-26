@@ -362,21 +362,27 @@ case "${1:-}" in
     done
 
     # A service first set up with auth=none (the no-account way to read public
-    # pages) never sends a token. Adding one later has to turn auth on, or the
-    # token is saved, reported as saved, and silently left out of every call.
-    case " $* " in
-      *" auth="*) ;;
-      *) NOW_AUTH=$(SVC="$SERVICE" yq -r '.services[strenv(SVC)].auth // "none"' "$YAML")
-         NOW_TOKEN=$(SVC="$SERVICE" yq -r '.services[strenv(SVC)].token // ""' "$YAML")
-         if [ "$NOW_AUTH" = none ] && [ -n "$NOW_TOKEN" ]; then
-           case "$SERVICE" in
-             protocol)
-               SVC="$SERVICE" yq -i '.services[strenv(SVC)].auth = "bearer"' "$YAML"
-               echo "→ '$SERVICE' was set up without a token (auth=none); switched to auth=bearer so the token is sent" ;;
-             *) echo "⚠ '$SERVICE' has auth=none, so this token will not be sent. Run: curly init $SERVICE auth=<bearer|basic|header|cookie>" >&2 ;;
-           esac
-         fi ;;
-    esac
+    # pages) never sends a token. Adding one has to turn auth on, or the token
+    # is saved, reported as saved, and silently left out of every call. Only a
+    # token given in THIS call counts: a stored token beside auth=none is a
+    # choice somebody made, and an unrelated re-run must not undo it.
+    ADDED=$INIT_TOKEN; AUTH_GIVEN=0; HEADER_GIVEN=0
+    for kv in "$@"; do
+      case "$kv" in
+        auth=*) AUTH_GIVEN=1 ;;
+        auth_header=*) HEADER_GIVEN=1 ;;
+        token=*) ADDED=${kv#token=} ;;
+      esac
+    done
+    if [ -n "$ADDED" ] && [ "$AUTH_GIVEN" = 0 ] &&
+       [ "$(SVC="$SERVICE" yq -r '.services[strenv(SVC)].auth // "none"' "$YAML")" = none ]; then
+      if [ "$SERVICE" = protocol ] && [ "$HEADER_GIVEN" = 0 ]; then
+        yq -i '.services.protocol.auth = "bearer"' "$YAML"
+        echo "→ protocol had auth=none, which never sends a token; set auth=bearer in $YAML"
+      else
+        echo "⚠ '$SERVICE' has auth=none, so this token will not be sent. Set how to send it, for example: curly init $SERVICE auth=bearer" >&2
+      fi
+    fi
 
     chmod 600 "$YAML"
     echo "✓ $SERVICE saved to $YAML"
