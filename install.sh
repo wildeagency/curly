@@ -151,23 +151,47 @@ case ":${ORIG_PATH:-}:" in
   *) on_path=0 ;;
 esac
 
+# The startup file a new terminal reads for this person's login shell, or
+# nothing for a shell whose syntax we do not write (fish, tcsh, ...).
+login_rc() {
+  case "${SHELL:-}" in
+    */zsh) printf '%s\n' "${ZDOTDIR:-$HOME}/.zshrc" ;;
+    */bash)
+      # macOS opens login shells: bash then reads only the first of these.
+      if [ "$os" = darwin ]; then
+        for f in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+          [ -f "$f" ] && { printf '%s\n' "$f"; return; }
+        done
+        printf '%s\n' "$HOME/.bash_profile"
+      else
+        printf '%s\n' "$HOME/.bashrc"
+      fi ;;
+  esac
+}
+
+# wire_path <file>: add $PREFIX to PATH there, creating the file if needed.
+wire_path() {
+  if [ -f "$1" ] && grep -qF "$PREFIX" "$1"; then return 0; fi
+  # shellcheck disable=SC2016  # $PATH must stay literal in the rc file
+  { printf '\n%s\nexport PATH="%s:$PATH"\n' '# Added by curly install.sh' "$PREFIX" >> "$1"; } 2>/dev/null || return 1
+  ok "PATH wired in $1"
+}
+
 if [ "$on_path" -eq 0 ] && [ "$NO_PATH" != "1" ]; then
-  marker='# Added by curly install.sh'
-  rc_updated=0
+  login=$(login_rc)
   for rc in "$HOME/.zshrc" "$HOME/.bashrc"; do
-    [ -f "$rc" ] || continue
-    if ! grep -qF "$PREFIX" "$rc"; then
-      {
-        printf '\n%s\n' "$marker"
-        # shellcheck disable=SC2016  # $PATH must stay literal in the rc file
-        printf 'export PATH="%s:$PATH"\n' "$PREFIX"
-      } >> "$rc"
-      ok "PATH wired in $rc"
-      rc_updated=1
+    if [ -f "$rc" ] && [ "$rc" != "$login" ]; then
+      wire_path "$rc" || warn "could not write $rc"
     fi
   done
-  if [ "$rc_updated" -eq 1 ]; then
-    warn "Reload your shell or: export PATH=\"$PREFIX:\$PATH\""
+  if [ -n "$login" ] && wire_path "$login"; then
+    warn "Open a new terminal, or run this in the current one: export PATH=\"$PREFIX:\$PATH\""
+  else
+    warn "curly is not on your PATH yet. Add this line to your shell's startup file:"
+    case "${SHELL:-}" in
+      */fish) warn "  fish_add_path \"$PREFIX\"" ;;
+      *)      warn "  export PATH=\"$PREFIX:\$PATH\"" ;;
+    esac
   fi
 fi
 

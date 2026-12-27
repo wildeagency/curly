@@ -24,7 +24,7 @@
 # (skips the chain).
 #
 # Requires: curl, yq (v4), jq.
-CURLY_VERSION="2026.12.20"  # bump on each release; sent in the default User-Agent
+CURLY_VERSION="2026.12.26"  # bump on each release; sent in the default User-Agent
 
 set -euo pipefail
 
@@ -178,13 +178,16 @@ builtin_check() {
 # Never prints a token or a response body: only HTTP codes and short enum
 # error strings that pass a strict charset filter.
 doctor_probe() {
-  local svc=$1 auth=$2 host=$3 check=$4 check_body=$5 method=GET spec out rc code body err
+  local svc=$1 auth=$2 host=$3 check=$4 check_body=$5 anon=${6:-false} method=GET spec out rc code body err
   local us=$'\x1f'
   case "$check" in
     off|none|false) [ "$auth" = none ] && echo "ok (no auth)" || echo "ok (present; check disabled)"; return ;;
   esac
   if [ -n "$check" ]; then
+    anon=false   # the owner named a path to test: its answer is the verdict
     [ -n "$check_body" ] && method=POST
+  elif $anon; then
+    check=/      # no credentials to test, only that the host answers
   else
     spec=$(builtin_check "$host")
     if [ -z "$spec" ]; then
@@ -217,6 +220,8 @@ doctor_probe() {
     esac
     return
   fi
+
+  $anon && { echo "ok (anonymous: no token is sent; host answered HTTP $code)"; return; }
 
   case "$code" in
     2??)
@@ -429,7 +434,7 @@ case "${1:-}" in
     echo
     $doctor_offline && echo "  (--offline: token presence only, not validity)"
     # \x1f, not \t: tab is IFS whitespace, so `read` collapses empty fields and shifts columns.
-    while IFS=$'\x1f' read -r svc auth token host check check_body; do
+    while IFS=$'\x1f' read -r svc auth token host check check_body anon; do
       tok=$(expand "$token")
       missing=0
       case "$auth" in
@@ -440,14 +445,18 @@ case "${1:-}" in
       if [ "$missing" = 1 ]; then
         state="MISSING TOKEN — set services.$svc.token in your curly config"
       else
-        state=$(doctor_probe "$svc" "$auth" "$(expand "$host")" "$check" "$check_body")
+        state=$(doctor_probe "$svc" "$auth" "$(expand "$host")" "$check" "$check_body" "$anon")
       fi
       case "$state" in INVALID*|EXPIRED*|REJECTED*|REFUSED*) doctor_bad=1 ;; esac
       printf "  %-12s %-7s %s\n" "$svc" "$auth" "$state"
     done < <(jq -r '.services // {} | to_entries[] |
       [.key, (.value.auth // "none"), (.value.token // ""), (.value.host // ""),
        (if .value.check == false then "off" else (.value.check // "" | tostring) end),
-       (.value.check_body // "" | if type == "string" then . else tojson end)] | join("\u001f")' <<<"$CONFIG")
+       (.value.check_body // "" | if type == "string" then . else tojson end),
+       # Anonymous: auth none, and no credential in a header or in the host (Telegram).
+       ((.value.auth // "none") == "none"
+         and ((.value.headers // {}) | keys | map(select(ascii_downcase != "x-ghost-user-id")) | length == 0)
+         and ((.value.host // "") | test("api\\.telegram\\.org/bot|\\$|@") | not) | tostring)] | join("\u001f")' <<<"$CONFIG")
     [ "$doctor_bad" = "1" ] && exit 1
     exit 0 ;;
 esac
