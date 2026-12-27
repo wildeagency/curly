@@ -36,7 +36,7 @@ less curly-install.sh            # read it first. Never pipe an installer into s
 sh curly-install.sh protocol     # deps, binary, PATH, then the hidden token prompt, then doctor
 ```
 
-It needs only `curl`. If `yq` (mikefarah v4) or `jq` is missing, it downloads a pinned release binary into `~/.local/bin`, verified against the release's published SHA-256, with no brew and no sudo (`YQ_VERSION` / `JQ_VERSION` override the pins). It drops `curly` in `~/.local/bin`, adds that to PATH in `~/.zshrc` / `~/.bashrc`, and runs `curly init protocol`. That prompts for your token with input hidden. Get the token at [protocol.supply/api-keys](https://protocol.supply/api-keys) → **New key**. The installer finishes with `curly doctor`, which proves the token works. Any service name works in place of `protocol` (`sh curly-install.sh notion`). Leave the name off to install only.
+It needs only `curl`. If `yq` (mikefarah v4) or `jq` is missing, it downloads a pinned release binary into `~/.local/bin`, verified against the release's published SHA-256, with no brew and no sudo (`YQ_VERSION` / `JQ_VERSION` override the pins). It drops `curly` in `~/.local/bin`, adds that to PATH in your shell's startup file (creating it if there is none; `NO_PATH=1` skips this), and runs `curly init protocol`. That prompts for your token with input hidden. Get the token at [protocol.supply/api-keys](https://protocol.supply/api-keys) → **New key**. The installer finishes with `curly doctor`, which proves the token works. Any service name works in place of `protocol` (`sh curly-install.sh notion`). Leave the name off to install only.
 
 The installer never takes a token as an argument. Argv lands in shell history and `ps`, so a bare value after the service name is refused.
 
