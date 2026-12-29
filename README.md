@@ -134,6 +134,8 @@ Any `curl` flag passes through: `-G`, `-X DELETE`, `-d @body.json`, `--data-urle
 
 **Exit codes reflect HTTP status.** curly runs with `--fail-with-body`, so an HTTP error is a non-zero exit — a 4xx/5xx **fails** instead of masquerading as success, while the error body is still printed so you can see (and parse) what went wrong. `2xx/3xx` → exit 0; `4xx/5xx` → exit 22; a transport failure keeps curl'"'"'s own exit code. This means `curly svc /thing && next` no longer runs `next` on a 404.
 
+**Lists that stop early say so.** When a response says there is more (`X-Truncated: true`, or `X-Total-Count` with a `Link: rel="next"`), curly prints one line on stderr with the total and the next page. The body and the exit code are unchanged. Do not merge stderr into output you parse.
+
 ---
 
 ## Adding a service

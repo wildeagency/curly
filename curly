@@ -24,7 +24,7 @@
 # (skips the chain).
 #
 # Requires: curl, yq (v4), jq.
-CURLY_VERSION="2026.12.26"  # bump on each release; sent in the default User-Agent
+CURLY_VERSION="2026.12.29"  # bump on each release; sent in the default User-Agent
 
 set -euo pipefail
 
@@ -663,7 +663,31 @@ if [ -z "$caller_ct" ]; then
   done
 fi
 
-# The <(…) must sit on the exec line itself: bash closes a process-substitution fd when
+# A list that stops early looks complete: the body is a bare array and only the headers say
+# there is more. Say it in one stderr line. The body and the exit code do not change, and a
+# caller's own -D comes later on the line, so it wins and the caller has the headers.
+# Each status line resets what was seen, so a redirect's headers never count.
+more_exist() {
+  awk '
+    { sub(/\r$/, ""); k = tolower($0) }
+    k ~ /^http\// { total = got = cut = why = nxt = ""; next }
+    k ~ /^x-total-count:/ { total = $2 }
+    k ~ /^x-returned-count:/ { got = $2 }
+    k ~ /^x-truncated: *true/ { cut = 1 }
+    k ~ /^x-truncated-reason:/ { why = $0; sub(/^[^:]*: */, "", why) }
+    k ~ /^link:/ && match($0, /<[^>]*>; *rel="?next/) { nxt = substr($0, RSTART + 1); sub(/>.*/, "", nxt) }
+    END {
+      if (!cut && !(total != "" && nxt != "")) exit
+      m = "curly: not the whole list"
+      if (got != "" && total != "") m = m ", " got " of " total
+      else if (total != "") m = m ", " total " in total"
+      if (cut) m = m "; the server cut it short" (why != "" ? " (" why ")" : "")
+      if (nxt != "") m = m ". Next page: " nxt
+      print m
+    }' >&2
+}
+
+# The <(…) and >(…) must sit on the exec line itself: bash closes a process-substitution fd when
 # the command that created it finishes, so building it into CURL+=() hands curl a dead fd.
 # An empty config is harmless, so it is passed unconditionally.
-exec curl "${CURL[@]}" -K <(printf '%s' "$CFG") "${HOST}${REQ_PATH}" "$@"
+exec curl "${CURL[@]}" -K <(printf '%s' "$CFG") -D >(more_exist) "${HOST}${REQ_PATH}" "$@"
