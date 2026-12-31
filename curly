@@ -613,26 +613,66 @@ case "$AUTH" in
   *)      echo "curly: '$SERVICE' has unknown auth '$AUTH'" >&2; exit 1 ;;
 esac
 
+# caller_sets <lowercase-name> <curl-args...> — did the caller pass this header, in any form curl takes?
+caller_sets() {
+  local want=$1 prev="" a h; shift
+  for a in "$@"; do
+    h=""
+    case "$prev" in -H|--header) h=$a ;; esac
+    case "$a" in -H?*) h=${a#-H} ;; --header=*) h=${a#--header=} ;; esac
+    case "$(printf '%s' "$h" | tr '[:upper:]' '[:lower:]')" in "$want:"*|"$want;"*) return 0 ;; esac
+    prev=$a
+  done
+  return 1
+}
+
+# Who is calling, for protocol.supply's "Created by" (X-Created-Lane). $CREATED_LANE when the
+# session sets it, else the agent program this runs inside, else nothing. Never the folder, the
+# session or the machine: on a shared repo those could show a private project's name.
+# Codex is asked first: started from a Claude Code shell it inherits CLAUDECODE.
+agent_program() {
+  if [ -n "${CODEX_THREAD_ID:-}${CODEX_SANDBOX:-}" ]; then echo codex
+  elif [ -n "${CLAUDECODE:-}" ]; then echo claude-code
+  fi
+}
+# lane_name <raw> — the name as the server takes it, or nothing. A bad name must not fail a create.
+lane_name() {
+  local n
+  n=$(printf '%s' "${1#@}" | tr '[:upper:]' '[:lower:]')
+  printf '%s\n' "$n" | LC_ALL=C awk '
+    NR > 1 { exit }
+    { name = $0 }
+    END {
+      lane = name; sub(/^[a-z0-9_-]+[+]/, "", lane)
+      if (NR == 1 && length(lane) <= 80 && lane ~ /^[a-z0-9][a-z0-9._-]*$/) print name
+    }'
+}
+
 # Static headers from the merged .headers map. Empty values get dropped.
 # A caller-supplied -H/--header with the same name wins: skip the static copy,
 # otherwise curl sends the header twice and servers join the values ("a, b"),
 # which breaks exact-match consumers (e.g. X-Ghost-User-Id lookups).
+lane_said=0
 while IFS=$'\t' read -r name value; do
   [ -z "$name" ] && continue
   lname=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')
-  skip=0 prev=""
-  for a in "$@"; do
-    if [ "$prev" = "-H" ] || [ "$prev" = "--header" ]; then
-      case "$(printf '%s' "$a" | tr '[:upper:]' '[:lower:]')" in
-        "$lname:"*) skip=1 ;;
-      esac
-    fi
-    prev=$a
-  done
-  [ "$skip" = 1 ] && continue
+  caller_sets "$lname" "$@" && continue
   value=$(expand "$value")
+  if [ "$lname" = x-created-lane ] && [ -n "$value" ]; then
+    lane_said=1
+    value=$(lane_name "$value")
+  fi
   [ -n "$value" ] && cfg header "$name: $value"
 done < <(jq -r '.headers // {} | to_entries[] | .key + "\t" + .value' <<<"$ENTRY")
+
+# No lane from the config: name the caller anyway, on protocol.supply only.
+case "$SERVICE $HOST" in
+  "protocol "*|*" https://api.protocol.supply"|*" https://api.protocol.supply/"*)
+    if [ "$lane_said" = 0 ] && ! caller_sets x-created-lane "$@"; then
+      lane=$(lane_name "${CREATED_LANE:-$(agent_program)}")
+      [ -n "$lane" ] && cfg header "X-Created-Lane: $lane"
+    fi ;;
+esac
 
 # Auto Content-Type when the caller sends a JSON body — UNLESS the caller supplied one.
 # Two Content-Type headers is not a duplicate curl quietly de-dupes: curl sends both, and
