@@ -163,6 +163,8 @@ Then `curly stripe /v1/customers | jq .data[0].email`.
 | `headers` | map | Static request headers. Drop a header by leaving the value empty. |
 | `user_agent` | string | Sent as `User-Agent`. Some anti-bot pages need a browser UA. |
 
+**Who is calling (protocol.supply only).** An impulse shows which agent made it. curly sends that name in `X-Created-Lane`: `$CREATED_LANE` when it is set, else `claude-code` or `codex` when it runs inside one, else nothing. It never sends a folder, session or machine name, a name the server would refuse is left out, and your own `-H 'X-Created-Lane: …'` wins.
+
 Worked examples in [`examples/curly.yaml`](examples/curly.yaml) cover every shape: bearer, basic (Mailgun), non-`Bearer` header (ClickUp puts the token raw in `Authorization`, n8n uses `X-N8N-API-KEY`), cookie (Luma), and token baked into the URL path (Telegram).
 
 ---
