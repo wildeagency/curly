@@ -36,4 +36,14 @@ check "7 a redirect's headers do not count" "" "$(err /redir -L)"
 check "8 the caller's own -D wins" "|yes" "$(err /cut -D "$T/h")|$(grep -qi '^x-total-count: 359' "$T/h" && echo yes)"
 "$CURLY" p /bad >/dev/null 2>&1; check "9 an HTTP error still exits 22" "22" "$?"
 "$CURLY" p /cut >/dev/null 2>&1; check "10 a cut page still exits 0" "0" "$?"
+# Codex's macOS sandbox refuses to open /dev/fd/N for writing. The notice may be lost, the answer may not.
+if command -v sandbox-exec >/dev/null; then
+  boxed() { sandbox-exec -p '(version 1)(allow default)(deny file-write* (regex #"^/dev/fd/"))' "$@"; }
+  check "11 the sandbox used here really refuses the header pipe" "refused" "$(boxed bash -c ': > >(cat)' 2>/dev/null && echo open || echo refused)"
+  for b in /bin/bash bash; do
+    check "12 no header pipe: the answer still comes ($b)" "[1]|0" "$(boxed "$b" "$CURLY" p /cut 2>/dev/null)|$(boxed "$b" "$CURLY" p /cut >/dev/null 2>&1; echo $?)"
+    check "13 no header pipe: an HTTP error still exits 22 ($b)" "22" "$(boxed "$b" "$CURLY" p /bad >/dev/null 2>&1; echo $?)"
+    check "14 outside it the notice still comes ($b)" 'curly: not the whole list, 9 in total. Next page: /x?offset=2' "$({ "$b" "$CURLY" p /page >/dev/null; } 2>&1)"
+  done
+else echo "skip 11-14: no sandbox-exec here"; fi
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]
