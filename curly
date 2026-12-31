@@ -24,7 +24,7 @@
 # (skips the chain).
 #
 # Requires: curl, yq (v4), jq.
-CURLY_VERSION="2026.12.29"  # bump on each release; sent in the default User-Agent
+CURLY_VERSION="2026.12.31"  # bump on each release; sent in the default User-Agent
 
 set -euo pipefail
 
@@ -690,4 +690,9 @@ more_exist() {
 # The <(…) and >(…) must sit on the exec line itself: bash closes a process-substitution fd when
 # the command that created it finishes, so building it into CURL+=() hands curl a dead fd.
 # An empty config is harmless, so it is passed unconditionally.
-exec curl "${CURL[@]}" -K <(printf '%s' "$CFG") -D >(more_exist) "${HOST}${REQ_PATH}" "$@"
+# Codex's macOS sandbox lets a program read /dev/fd/N but not open one for writing, and curl then
+# fails the whole call (exit 23). So try the write first: if it is refused, only the notice is lost.
+if { : > >(cat >/dev/null); } 2>/dev/null; then
+  exec curl "${CURL[@]}" -K <(printf '%s' "$CFG") -D >(more_exist) "${HOST}${REQ_PATH}" "$@"
+fi
+exec curl "${CURL[@]}" -K <(printf '%s' "$CFG") "${HOST}${REQ_PATH}" "$@"
