@@ -6,6 +6,7 @@
 #        curly services                          # list services from the merged config
 #        curly doctor [--offline]                # check deps, config sources, and that each token WORKS
 #        curly init <service> [token] [k=v ...]  # write/update a service in ~/.curly.yaml
+#        curly login protocol [as=@account]      # sign in from the browser: Approve there, the key is saved here
 #
 # `curly init` examples:
 #   curly init protocol                            # known service: prompts for the token, input hidden
@@ -391,6 +392,102 @@ case "${1:-}" in
 
     chmod 600 "$YAML"
     echo "✓ $SERVICE saved to $YAML"
+    exit 0 ;;
+
+  # Sign in from the browser: start a request, open its page, wait for Approve or Deny, save the key.
+  # The key and the code that collects it never appear in argv or on screen.
+  login)
+    shift
+    SERVICE=${1:-}
+    [ "$SERVICE" = protocol ] || { echo "curly login protocol [as=@account] [agent=<name>]   (other services: curly init <service>)" >&2; exit 1; }
+    shift
+    AS=""; AGENT=""
+    for kv in "$@"; do
+      case "$kv" in
+        as=*) AS=${kv#as=} ;;
+        agent=*) AGENT=${kv#agent=} ;;
+        *) echo "curly login: unknown option '$kv' (as=@account, agent=<name>)" >&2; exit 1 ;;
+      esac
+    done
+    for d in curl yq jq; do command -v "$d" >/dev/null || { echo "curly login: $d missing (re-run install.sh)" >&2; exit 1; }; done
+
+    # Only the file the key will be saved to is read, so a checkout's .curly.yaml cannot pick the host.
+    YAML="${CURLY_YAML:-$HOME_YAML}"
+    LOGIN_HOST=https://api.protocol.supply; OLD=""
+    if [ -f "$YAML" ]; then
+      h=$(expand "$(yq -r '.services.protocol.host // ""' "$YAML")"); [ -z "$h" ] || LOGIN_HOST=$h
+      OLD=$(expand "$(yq -r '.services.protocol.token // ""' "$YAML")")
+      writable=$YAML
+    else
+      writable=$(dirname "$YAML")
+    fi
+    # Before asking anyone: an approved key that cannot be saved is lost.
+    [ -w "$writable" ] || { echo "curly login: cannot write $YAML, so the key could not be saved. Run this outside the sandbox." >&2; exit 1; }
+
+    if [ -z "$AGENT" ]; then
+      if [ -n "${CLAUDECODE:-}" ]; then AGENT="Claude Code"
+      elif [ -n "${CODEX_SANDBOX:-}${CODEX_THREAD_ID:-}" ]; then AGENT="Codex"
+      elif [ -n "${CURSOR_AGENT:-}" ]; then AGENT="Cursor"
+      else AGENT="curly"; fi
+    fi
+
+    login_post() { # login_post <path> [key]: JSON body on stdin. Sets LOGIN_CODE and LOGIN_BODY.
+      local out conf=""
+      case "${2:-}" in ""|*[!A-Za-z0-9_-]*) ;; *) conf="header = \"Authorization: Bearer $2\"" ;; esac
+      out=$(curl -sS --max-time 20 -A "curly/$CURLY_VERSION" -H 'Content-Type: application/json' \
+        -K <(printf '%s' "$conf") -w '\n%{http_code}' --data-binary @- "$LOGIN_HOST$1" 2>/dev/null) || out=$'\n000'
+      LOGIN_CODE=${out##*$'\n'}; LOGIN_BODY=${out%$'\n'*}
+    }
+    field() { printf '%s' "$LOGIN_BODY" | jq -r "$1 // \"\"" 2>/dev/null || true; }
+
+    # The stored key goes along so that only its own account can renew it. as= means another account.
+    SEND=$OLD; [ -z "$AS" ] || SEND=""
+    login_post /oauth/device "$SEND" < <(AS="$AS" AGENT="$AGENT" MACHINE="$(hostname 2>/dev/null | cut -d. -f1)" \
+      jq -nc '{agent: env.AGENT, machine: env.MACHINE} + (if env.AS == "" then {} else {account: env.AS} end)')
+    DEVICE_CODE=$(field .device_code); LINK=$(field .verification_uri_complete)
+    if [ "$LOGIN_CODE" != 200 ] || [ -z "$DEVICE_CODE" ] || [ -z "$LINK" ]; then
+      why=$(field .message)
+      echo "curly login: could not start a browser sign-in at $(redact_url "$LOGIN_HOST") (HTTP $LOGIN_CODE)${why:+: $why}" >&2
+      echo "  With a key instead: make one at https://protocol.supply/settings/tokens, then run: curly init protocol" >&2
+      exit 1
+    fi
+    WAIT=$(field .interval); case "$WAIT" in ""|*[!0-9]*) WAIT=5 ;; esac
+    LASTS=$(field .expires_in); case "$LASTS" in ""|*[!0-9]*) LASTS=600 ;; esac
+
+    echo "Approve this sign-in in your browser${AS:+, signed in as $AS}:" >&2
+    echo "  $LINK" >&2
+    echo "  Code: $(field .user_code)   (the page must show the same one)" >&2
+    # Over ssh the browser would open on the wrong machine. Only a web link is ever opened.
+    if [ -z "${SSH_CONNECTION:-}${CURLY_NO_OPEN:-}" ]; then
+      case "$LINK" in
+        https://*|http://localhost:*|http://127.0.0.1:*)
+          for o in open wslview xdg-open; do
+            command -v "$o" >/dev/null && { "$o" "$LINK" >/dev/null 2>&1 </dev/null & break; }
+          done ;;
+      esac
+    fi
+    echo "Waiting for your answer, up to $((LASTS / 60)) minutes..." >&2
+
+    KEY=""; END=$((SECONDS + LASTS + WAIT))
+    while [ "$SECONDS" -lt "$END" ]; do
+      sleep "$WAIT"
+      login_post /oauth/device/token < <(printf '%s' "$DEVICE_CODE" | jq -Rc '{device_code: .}')
+      if [ "$LOGIN_CODE" = 200 ]; then KEY=$(field .access_token); break; fi
+      case "$(field .error)" in
+        access_denied) echo "✗ Denied in the browser. No key was made and nothing was saved." >&2; exit 1 ;;
+        expired_token) break ;;
+        invalid_grant|invalid_request) echo "✗ This sign-in is no longer valid. Nothing was saved. Run it again." >&2; exit 1 ;;
+      esac # pending, a dropped connection or a busy server: keep waiting
+    done
+    [ -n "$KEY" ] || { echo "✗ Not approved in time. Nothing was saved. Run it again for a new link." >&2; exit 1; }
+
+    # init writes the service entry; with no terminal on stdin it asks for nothing.
+    "$CURLY_SELF" init protocol </dev/null >/dev/null
+    V="$KEY" yq -i '.services.protocol.token = strenv(V)' "$YAML"
+    [ "$(yq -r '.services.protocol.auth // "none"' "$YAML")" != none ] || yq -i '.services.protocol.auth = "bearer"' "$YAML"
+    chmod 600 "$YAML"
+    echo "✓ Signed in as $(field .account). Key saved to $YAML"
+    [ -z "$OLD" ] || echo "  The key it replaced still works until you revoke it: https://protocol.supply/settings/tokens"
     exit 0 ;;
 
   doctor)

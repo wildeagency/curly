@@ -202,7 +202,8 @@ INIT_RAN=0
 if [ -n "$SERVICE" ]; then
   say
   if [ "$SERVICE" = protocol ]; then
-    say "Get a token: sign in at https://protocol.supply/api-keys → New key, then copy it."
+    say "To sign in from your browser instead of pasting a key, leave the prompt blank, then run: curly login protocol"
+    say "Or get a key: sign in at https://protocol.supply/api-keys → New key, then copy it."
   fi
   say "→ curly init $SERVICE${1:+ $*}"
   if [ -t 0 ] && [ -t 1 ]; then
