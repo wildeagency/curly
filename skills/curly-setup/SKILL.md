@@ -102,6 +102,8 @@ curly init <service> host=<https://api.example.com> auth=bearer
 
 curly will still prompt for the token via hidden input.
 
+**Exception, protocol.supply:** run `curly login protocol` yourself. It asks for nothing in the terminal: the user presses Approve in their browser and curly saves the key without showing it. It waits up to 10 minutes, so run it in the background and give the user the link and code it prints.
+
 **Do not run `curly init` from your Bash tool.** Your tool's stdin is not the user's tty, so the prompt would hang, and if the user pastes into the chat as a workaround, you've violated non-negotiable #1. Instruct only.
 
 If the user asks you to script it, refuse and point them at this section.

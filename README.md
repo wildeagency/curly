@@ -73,7 +73,8 @@ export PATH="$HOME/.local/bin:$PATH"   # add this line to ~/.zshrc or ~/.bashrc
 # Per service — curly creates ~/.curly.yaml at chmod 600 on first run and
 # prompts for the token with input hidden. Built-in defaults for common
 # services (host + auth) mean you only supply the token:
-curly init protocol       # then paste your protocol.supply token when prompted
+curly login protocol      # approve in your browser; nothing to paste
+curly init protocol       # or paste a protocol.supply token when prompted (no browser, or over ssh)
 curly init notion         # then paste your Notion integration token
 curly init gh             # then paste your GitHub PAT
 # ... same shape for: slack linear airtable posthog n8n clickup mailgun luma
@@ -85,6 +86,8 @@ curly init stripe host=https://api.stripe.com auth=bearer
 curly doctor              # verifies deps, perms, .gitignore hygiene, and that each token WORKS
 curly doctor --offline    # same, but token presence only (no network)
 ```
+
+**`curly login protocol`.** Starts a sign-in, opens its page on protocol.supply and waits up to 10 minutes. Check that the page shows the same code as your terminal, then press Approve: curly collects the key and saves it. The key is never printed. An agent can run it, because there is nothing to type: it ends by itself when you answer. `as=@account` lets only that account approve; `CURLY_NO_OPEN=1` prints the link without opening it.
 
 `curly doctor` will error out if `.curly.yaml` is tracked by git (rotate immediately) and warn if a repo-local `.curly.yaml` isn't covered by `.gitignore`.
 
